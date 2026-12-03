@@ -5,6 +5,7 @@
 
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod opencode;
 pub(crate) mod pi;
 pub(crate) mod shared;
 
@@ -19,6 +20,9 @@ pub(crate) enum CodingAgent {
     ClaudeCode,
     Codex,
     Pi,
+    /// Observed through a plugin its embedder loads; not in [`Self::ALL`] because Relay has no
+    /// launcher, installer or doctor for it.
+    OpenCode,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -56,6 +60,19 @@ macro_rules! pi_marketplace_unreachable {
     };
 }
 
+pub(crate) const OPENCODE_UNMANAGED: &str = "OpenCode is observed through the NeMo Relay \
+     OpenCode plugin that its embedding application loads; Relay does not install, launch or \
+     diagnose OpenCode";
+
+macro_rules! opencode_unmanaged {
+    () => {
+        unreachable!("{}", OPENCODE_UNMANAGED)
+    };
+}
+
+static UNCONFIGURED_AGENT: crate::configuration::AgentCommandConfig =
+    crate::configuration::AgentCommandConfig { command: None };
+
 impl CodingAgent {
     pub(crate) const ALL: [Self; 3] = [Self::ClaudeCode, Self::Codex, Self::Pi];
 
@@ -76,6 +93,7 @@ impl CodingAgent {
             Self::ClaudeCode => claude::DESCRIPTOR,
             Self::Codex => codex::DESCRIPTOR,
             Self::Pi => pi::DESCRIPTOR,
+            Self::OpenCode => opencode::DESCRIPTOR,
         }
     }
 
@@ -90,6 +108,7 @@ impl CodingAgent {
             Self::ClaudeCode => crate::events::AgentKind::ClaudeCode,
             Self::Codex => crate::events::AgentKind::Codex,
             Self::Pi => crate::events::AgentKind::Pi,
+            Self::OpenCode => crate::events::AgentKind::OpenCode,
         }
     }
 
@@ -183,7 +202,7 @@ impl CodingAgent {
     pub(crate) fn unverified_version(self, version: &Version) -> Option<String> {
         match self {
             Self::Pi => pi::unverified_version(version),
-            Self::ClaudeCode | Self::Codex => None,
+            Self::ClaudeCode | Self::Codex | Self::OpenCode => None,
         }
     }
 
@@ -192,6 +211,7 @@ impl CodingAgent {
             Self::ClaudeCode => claude::parse_version(raw),
             Self::Codex => codex::parse_version(raw),
             Self::Pi => pi::parse_version(raw),
+            Self::OpenCode => opencode::parse_version(raw),
         }
     }
 
@@ -245,6 +265,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
             Self::Codex => &[".agents", "plugins", "marketplace.json"],
             Self::ClaudeCode => &[".claude-plugin", "marketplace.json"],
             Self::Pi => pi_marketplace_unreachable!(),
+            Self::OpenCode => opencode_unmanaged!(),
         }
     }
 
@@ -253,6 +274,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
             Self::Codex => &[".codex-plugin", "plugin.json"],
             Self::ClaudeCode => &[".claude-plugin", "plugin.json"],
             Self::Pi => pi_marketplace_unreachable!(),
+            Self::OpenCode => opencode_unmanaged!(),
         }
     }
 
@@ -308,6 +330,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
                 "user".into(),
             ],
             Self::Pi => pi_marketplace_unreachable!(),
+            Self::OpenCode => opencode_unmanaged!(),
         }
     }
 
@@ -316,6 +339,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
             Self::Codex => vec!["plugin".into(), "remove".into(), plugin_id.into()],
             Self::ClaudeCode => vec!["plugin".into(), "uninstall".into(), plugin_name.into()],
             Self::Pi => pi_marketplace_unreachable!(),
+            Self::OpenCode => opencode_unmanaged!(),
         }
     }
 
@@ -332,6 +356,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
                 crate::installation::marketplace::host::claude_registration_report(options, runner)
             }
             Self::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+            Self::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
         }
     }
 
@@ -348,6 +373,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
                 "cannot safely replace or uninstall an existing Claude Code plugin because its MCP generation marker {problem}; close all Claude Code clients and standalone `nemo-relay mcp` processes, run `claude plugin uninstall nemo-relay-plugin` and `claude plugin marketplace remove nemo-relay-local`, remove the stale marketplace and state from the selected install directory, then run `nemo-relay install claude-code --force` to create a fenced install (and `nemo-relay uninstall claude-code` afterward if removal was intended)"
             ),
             Self::Pi => pi_marketplace_unreachable!(),
+            Self::OpenCode => opencode_unmanaged!(),
         }
     }
 
@@ -374,7 +400,7 @@ impl crate::installation::marketplace::MarketplaceHost for CodingAgent {
                     || generation_fence.exists()
             }
             // pi installs nothing through this surface, so nothing to detect.
-            Self::Pi => false,
+            Self::Pi | Self::OpenCode => false,
         }
     }
 
@@ -437,6 +463,7 @@ pub(crate) fn marketplace_manifest(
         CodingAgent::Codex => codex::assets::marketplace_manifest(marketplace, plugin),
         CodingAgent::ClaudeCode => claude::assets::marketplace_manifest(marketplace, plugin),
         CodingAgent::Pi => pi_marketplace_unreachable!(),
+        CodingAgent::OpenCode => opencode_unmanaged!(),
     }
 }
 
@@ -445,6 +472,7 @@ pub(crate) fn plugin_manifest(agent: CodingAgent, plugin: &str) -> serde_json::V
         CodingAgent::Codex => codex::assets::plugin_manifest(plugin),
         CodingAgent::ClaudeCode => claude::assets::plugin_manifest(plugin),
         CodingAgent::Pi => pi_marketplace_unreachable!(),
+        CodingAgent::OpenCode => opencode_unmanaged!(),
     }
 }
 
@@ -457,6 +485,7 @@ pub(crate) fn plugin_mcp_config(
         CodingAgent::ClaudeCode => Ok(claude::assets::mcp_config(server)),
         // Pi reads mcp.json separately from its extension package.
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -493,6 +522,7 @@ pub(crate) fn prepare_launch(
         // extension redirects model traffic only when the selected model already targets that
         // upstream. See `pi::launch::prepare`.
         CodingAgent::Pi => pi::launch::prepare(launch, gateway_url, &resolved.gateway),
+        CodingAgent::OpenCode => Err(crate::error::CliError::Launch(OPENCODE_UNMANAGED.into())),
     }
 }
 
@@ -508,6 +538,7 @@ pub(crate) const fn config(
         CodingAgent::ClaudeCode => &configs.claude,
         CodingAgent::Codex => &configs.codex,
         CodingAgent::Pi => &configs.pi,
+        CodingAgent::OpenCode => &UNCONFIGURED_AGENT,
     }
 }
 
@@ -519,6 +550,7 @@ pub(crate) fn hook_status(
         CodingAgent::Codex => codex::doctor::hook_status(),
         CodingAgent::ClaudeCode => claude::doctor::hook_status(),
         CodingAgent::Pi => pi::doctor::hook_status(),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -550,6 +582,7 @@ pub(crate) fn snapshot_setup(agent: CodingAgent) -> Result<SetupSnapshot, String
         CodingAgent::Codex => snapshot_codex_setup().map(SetupSnapshot::Codex),
         CodingAgent::ClaudeCode => snapshot_claude_setup().map(SetupSnapshot::Claude),
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -572,6 +605,7 @@ pub(crate) fn setup_marketplace_plugin(
         }
         CodingAgent::ClaudeCode => enable_claude_provider(gateway_url),
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -584,6 +618,7 @@ pub(crate) fn uninstall_marketplace_plugin(
         CodingAgent::Codex => uninstall_codex_plugin(gateway_url, plugin_root),
         CodingAgent::ClaudeCode => restore_claude_provider(gateway_url),
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -602,6 +637,7 @@ pub(crate) fn doctor_marketplace_plugin(
         ),
         CodingAgent::ClaudeCode => doctor_plugin(CodingAgent::ClaudeCode, gateway_url, plugin_root),
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -616,6 +652,7 @@ pub(crate) fn doctor_marketplace_plugin_json(
             doctor_plugin_json(CodingAgent::ClaudeCode, gateway_url, plugin_root)
         }
         CodingAgent::Pi => Err(PI_MARKETPLACE_UNSUPPORTED.to_string()),
+        CodingAgent::OpenCode => Err(OPENCODE_UNMANAGED.to_string()),
     }
 }
 
@@ -629,6 +666,7 @@ pub(crate) fn install_integration(
         // Not a marketplace install: pi auto-discovers a package directory under its own
         // agent directory, so Relay writes one there instead of synthesizing a manifest.
         CodingAgent::Pi => pi::install::install(command),
+        CodingAgent::OpenCode => Err(crate::error::CliError::Install(OPENCODE_UNMANAGED.into())),
     }
 }
 
@@ -640,6 +678,7 @@ pub(crate) fn uninstall_integration(
         CodingAgent::Codex => codex::install::uninstall(command),
         CodingAgent::ClaudeCode => claude::install::uninstall(command),
         CodingAgent::Pi => pi::install::uninstall(command),
+        CodingAgent::OpenCode => Err(crate::error::CliError::Install(OPENCODE_UNMANAGED.into())),
     }
 }
 
@@ -963,6 +1002,7 @@ pub(crate) fn doctor_plugin_json(
                 Some(trust),
             )
         }
+        CodingAgent::OpenCode => return Err(OPENCODE_UNMANAGED.to_string()),
         // pi's hooks live inside a user-loaded extension rather than in a
         // NeMo Relay-managed plugin root, so the only checkable fact here is
         // whether that extension is discoverable.
@@ -1035,6 +1075,7 @@ fn doctor_ok(
             ok &= print_check("pi extension located", pi::doctor::extension_configured());
             print_info("pi hooks", &pi::doctor::hook_status()?);
         }
+        CodingAgent::OpenCode => return Err(OPENCODE_UNMANAGED.to_string()),
     }
     Ok(ok)
 }

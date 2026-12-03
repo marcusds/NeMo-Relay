@@ -7522,6 +7522,7 @@ fn cli_daemon_mcp_launches_worker_and_forwards_pi_hook() {
         ("codex", "/hooks/codex"),
         ("claude", "/hooks/claude-code"),
         ("pi", "/hooks/pi"),
+        ("opencode", "/hooks/opencode"),
     ] {
         let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2)).unwrap();
         stream

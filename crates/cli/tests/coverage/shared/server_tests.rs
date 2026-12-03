@@ -3835,6 +3835,58 @@ async fn pi_tool_call_hook_rejects_when_conditional_guardrail_blocks() {
     );
 }
 
+#[tokio::test]
+async fn opencode_execute_before_hook_rejects_when_conditional_guardrail_blocks() {
+    let _guard = PLUGIN_CONFIG_TEST_LOCK.lock().await;
+    let _ = deregister_tool_conditional_execution_guardrail("cli-opencode-tool-blocker");
+    register_tool_conditional_execution_guardrail(
+        "cli-opencode-tool-blocker",
+        1,
+        Arc::new(|name, _args| {
+            Box::pin(async move {
+                Ok((name == "bash").then(|| "shell is disabled for this agent".to_string()))
+            })
+        }),
+    )
+    .unwrap();
+    let _cleanup = ToolGuardrailCleanup("cli-opencode-tool-blocker");
+
+    let app = router(test_config());
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/hooks/opencode")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({
+                        "session_id": "ses_opencode_guardrail",
+                        "hook_event_name": "tool_execute_before",
+                        "tool_call_id": "call-1",
+                        "tool_name": "bash",
+                        "agent_type": "build",
+                        "input": { "command": "rm -rf /" }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        body["error"]["type"],
+        json!("nemo_relay_guardrail_rejected")
+    );
+    assert_eq!(
+        body["error"]["reason"],
+        json!("shell is disabled for this agent")
+    );
+}
+
 // The same endpoint must stay out of the way when no guardrail objects,
 // otherwise every pi tool call would be blocked by a fail-closed extension.
 #[tokio::test]

@@ -30,6 +30,8 @@ the payload in a shared gateway envelope.
   rewrote the arguments and the extension must execute those instead. It returns
   HTTP 403 with `error.type = "nemo_relay_guardrail_rejected"` when a guardrail
   blocks one.
+- `POST /hooks/opencode` accepts the hook JSON posted by the NeMo Relay
+  OpenCode plugin and returns the same responses as `/hooks/pi`.
 
 When a hook closes a turn, subagent, or session scope, Relay returns the hook
 response after subscribers finish processing that scope-end event. This makes
@@ -240,7 +242,8 @@ uses the configured socket timeout once and is reported as a handshake
 failure before payload delivery.
 
 The failure-policy and exit-code rules below do not apply to
-`hook-forward pi --pi-extension-client`. That mode exits successfully when it
+`hook-forward pi --pi-extension-client` or
+`hook-forward opencode --pi-extension-client`. That mode exits successfully when it
 receives an HTTP response with a readable body, including a `403` guardrail
 rejection. Inspect the returned `status` and `body` envelope to determine the
 verdict. See the [pi forwarding example](/nemo-relay-cli/pi#smoke-test).

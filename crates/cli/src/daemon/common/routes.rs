@@ -16,6 +16,7 @@ pub(crate) enum HookRoute {
     Codex,
     Claude,
     Pi,
+    OpenCode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,7 @@ impl PublicRoute {
             "/hooks/codex" => Some(Self::Hook(HookRoute::Codex)),
             "/hooks/claude-code" => Some(Self::Hook(HookRoute::Claude)),
             "/hooks/pi" => Some(Self::Hook(HookRoute::Pi)),
+            "/hooks/opencode" => Some(Self::Hook(HookRoute::OpenCode)),
             "/responses"
             | "/chat/completions"
             | "/models"
@@ -78,7 +80,7 @@ impl PublicRoute {
 impl HookRoute {
     pub(crate) const fn pass_through_body(self) -> &'static [u8] {
         match self {
-            Self::Codex | Self::Pi => b"{}",
+            Self::Codex | Self::Pi | Self::OpenCode => b"{}",
             Self::Claude => br#"{"continue":true}"#,
         }
     }

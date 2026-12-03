@@ -37,7 +37,7 @@ use {
     nemo_relay_plugin_host::dynamic::VerifiedDynamicPluginSpec,
 };
 
-use crate::agents::shared::adapters::{claude_code, codex, pi};
+use crate::agents::shared::adapters::{claude_code, codex, opencode, pi};
 use crate::configuration::{
     BOOTSTRAP_CLIENT_TOKEN_HEADER, BootstrapChallengeKey, GatewayConfig, HOOK_CLIENT_TOKEN_HEADER,
     ManagedBootstrapIdentity, PROVIDER_CAPABILITY_PATH_SEGMENT,
@@ -893,6 +893,7 @@ fn router_with_state(state: AppState) -> Router {
         .route("/hooks/codex", post(codex_hook))
         .route("/hooks/claude-code", post(claude_code_hook))
         .route("/hooks/pi", post(pi_hook))
+        .route("/hooks/opencode", post(opencode_hook))
         .route("/responses", post(gateway::passthrough))
         .route("/chat/completions", post(gateway::passthrough))
         .route("/models", get(gateway::models))
@@ -1579,15 +1580,33 @@ async fn claude_code_hook(
     Ok(Json(outcome.response))
 }
 
-// Handles pi extension hooks. pi has no native hook-config file, so these arrive from a NeMo
-// Relay-authored extension rather than from pi itself. Events are committed before the response
+// Handles pi extension and OpenCode plugin hooks. Neither agent has a native hook-config file, so
+// these arrive from a NeMo Relay-authored plugin rather than from the agent itself. Events are committed before the response
 // so a conditional-execution guardrail rejection surfaces as HTTP 403 and the extension can turn
 // it into pi's `{block, reason}` before the tool runs.
 /// Authenticates pi lifecycle hooks and returns their policy verdict and argument rewrites.
 async fn pi_hook(
     State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Value>, CliError> {
+    extension_hook(state, headers, payload, pi::adapt).await
+}
+
+/// Authenticates OpenCode plugin hooks with pi's verdict and argument-rewrite contract.
+async fn opencode_hook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Result<Json<Value>, JsonRejection>,
+) -> Result<Json<Value>, CliError> {
+    extension_hook(state, headers, payload, opencode::adapt).await
+}
+
+async fn extension_hook(
+    state: AppState,
     mut headers: HeaderMap,
     payload: Result<Json<Value>, JsonRejection>,
+    adapt: fn(Value, &HeaderMap) -> crate::agents::shared::adapters::AdapterOutcome,
 ) -> Result<Json<Value>, CliError> {
     let owner = state.authorize_hook_request(&mut headers)?;
     state.touch();
@@ -1595,7 +1614,7 @@ async fn pi_hook(
     let Json(payload) = payload.map_err(|error| {
         hook_payload_rejection(error, state.config.max_hook_payload_bytes, &operational)
     })?;
-    let outcome = pi::adapt(payload, &headers);
+    let outcome = adapt(payload, &headers);
     let operational = outcome
         .events
         .first()
@@ -1613,9 +1632,9 @@ async fn pi_hook(
             return Err(error);
         }
     };
-    // pi is the one agent whose hook response can carry a rewritten payload back: its `tool_call`
-    // hook documents in-place mutation of `input`, so the extension can apply what a request
-    // intercept produced. Absent a rewrite the body stays `{}`, which is what an allow has always
+    // pi and OpenCode are the agents whose hook response can carry a rewritten payload back: pi's
+    // `tool_call` and OpenCode's `execute.before` document in-place mutation of `input`, so the
+    // plugin can apply what a request intercept produced. Absent a rewrite the body stays `{}`, which is what an allow has always
     // been, so an older extension keeps working unchanged.
     operational::hook_completed(&operational, "hook_server", "completed");
     Ok(Json(pi::response_with_effects(outcome.response, &effects)))

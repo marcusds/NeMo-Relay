@@ -5,18 +5,45 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 
-use super::root::AgentArg;
+use crate::agents::CodingAgent;
 use crate::error::CliError;
+
+/// Agents whose lifecycle payloads `hook-forward` accepts.
+///
+/// Separate from the shared agent argument because OpenCode is observed only through a plugin
+/// its embedder loads, so `run`, `install`, `doctor` and `configure` do not offer it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[value(rename_all = "kebab-case")]
+pub(crate) enum HookAgentArg {
+    #[value(name = "claude", alias = "claude-code")]
+    Claude,
+    Codex,
+    Pi,
+    #[value(name = "opencode")]
+    OpenCode,
+}
+
+impl From<HookAgentArg> for CodingAgent {
+    fn from(value: HookAgentArg) -> Self {
+        match value {
+            HookAgentArg::Claude => Self::ClaudeCode,
+            HookAgentArg::Codex => Self::Codex,
+            HookAgentArg::Pi => Self::Pi,
+            HookAgentArg::OpenCode => Self::OpenCode,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Args)]
 pub(crate) struct HookForwardCommand {
     /// Coding agent whose canonical lifecycle payload is read from standard input.
     #[arg(value_enum)]
-    pub(crate) agent: AgentArg,
-    /// Private machine response mode for pi's extension, with a per-client identity.
+    pub(crate) agent: HookAgentArg,
+    /// Private machine response mode for the pi extension and OpenCode plugin, with a per-client
+    /// identity.
     #[arg(long, hide = true, conflicts_with_all = ["hook_config", "generation_file", "generation_token", "forward_only"])]
     pub(crate) pi_extension_client: Option<String>,
-    /// Read newline-delimited Pi hook requests over a single subprocess.
+    /// Read newline-delimited pi or OpenCode hook requests over a single subprocess.
     #[arg(long, hide = true, requires = "pi_extension_client")]
     pub(crate) pi_extension_stream: bool,
     /// Private Relay-owned configuration used by generated coding-agent hooks.
@@ -115,18 +142,18 @@ impl From<GatewayModeArg> for crate::hooks::GatewayMode {
     }
 }
 
-/// Dispatches native command hooks or pi extension hooks through authenticated forwarding.
+/// Dispatches native command hooks or pi/OpenCode plugin hooks through authenticated forwarding.
 pub(super) async fn execute(command: HookForwardCommand) -> Result<(), CliError> {
     let pi_client = command.pi_extension_client.clone();
     let pi_stream = command.pi_extension_stream;
     let mut request = command.into_runtime();
     if let Some(client) = pi_client {
-        if request.agent != crate::agents::CodingAgent::Pi || client.is_empty() {
+        if !matches!(request.agent, CodingAgent::Pi | CodingAgent::OpenCode) || client.is_empty() {
             return Err(CliError::Install(
-                "pi extension forwarding requires a pi client identity".into(),
+                "extension hook forwarding requires a pi or opencode client identity".into(),
             ));
         }
-        request.generation_token = Some(format!("pi:{client}"));
+        request.generation_token = Some(format!("{}:{client}", request.agent.as_arg()));
         return crate::hooks::hook_forward_pi(request, pi_stream).await;
     }
     crate::hooks::hook_forward(request).await

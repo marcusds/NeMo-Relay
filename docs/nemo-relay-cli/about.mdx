@@ -76,6 +76,7 @@ controls.
 | Claude Code | Yes | Yes | Partial | Pre-tool hook responses are supported. LLM optimization uses gateway-routed traffic; full coverage depends on loaded Claude Code hooks. |
 | Codex | Yes | Yes | Partial | Persistent installation verifies the required Relay-generated hooks. A parent `Stop` or `Interrupt` finalizes the bounded task when no delegated agents remain. |
 | pi | Yes | Yes | Partial | Proof of concept. The Relay extension captures session, turn, and tool activity and can gate tool calls and inline shell commands. Model coverage depends on [supported provider routing](/nemo-relay-cli/pi#model-redirection). |
+| OpenCode | Yes | Yes | Partial | Proof of concept for embedded OpenCode 2.x. The Relay plugin captures session, turn, subagent, and tool activity and can gate tool calls. Relay does not launch or install OpenCode. Refer to [OpenCode](/nemo-relay-cli/opencode). |
 
 For minimum agent versions, platform support, and current limitations, refer to
 the [Support Matrix](/about-nemo-relay/support-matrix).

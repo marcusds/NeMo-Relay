@@ -10,6 +10,7 @@ pub(crate) enum AgentKind {
     Codex,
     ClaudeCode,
     Pi,
+    OpenCode,
     Gateway,
 }
 
@@ -21,6 +22,7 @@ impl AgentKind {
             Self::Codex => "codex",
             Self::ClaudeCode => "claude-code",
             Self::Pi => "pi",
+            Self::OpenCode => "opencode",
             Self::Gateway => "gateway",
         }
     }
@@ -29,7 +31,7 @@ impl AgentKind {
     /// A generic gateway does not establish where or how a tool executes.
     pub(crate) const fn tool_execution_type(self) -> Option<&'static str> {
         match self {
-            Self::ClaudeCode | Self::Codex | Self::Pi => Some("function"),
+            Self::ClaudeCode | Self::Codex | Self::Pi | Self::OpenCode => Some("function"),
             Self::Gateway => None,
         }
     }
@@ -38,27 +40,28 @@ impl AgentKind {
     //
     // Codex and Claude Code only signal a turn boundary on `Stop`, so the gateway has to open
     // turns lazily -- the first tool call, LLM call, or mark after a close starts the next one.
-    // pi emits a native `turn_start`, which is classified into `NormalizedEvent::TurnStarted`
-    // and opens the scope at pi's own boundary. For those harnesses a mark arriving *between*
-    // turns must not manufacture one: doing so left an empty trailing turn holding nothing but
-    // the `agent_end`/`agent_settled` marks at the end of every run.
+    // pi emits a native `turn_start` and OpenCode a `session.execution.started`, which are
+    // classified into `NormalizedEvent::TurnStarted` and open the scope at the harness's own
+    // boundary. For those harnesses a mark arriving *between* turns must not manufacture one:
+    // doing so left an empty trailing turn holding nothing but the `agent_end`/`agent_settled`
+    // marks at the end of every run.
     //
     // Kept next to `as_str` rather than on the agent descriptor because the session manager
     // works in terms of `AgentKind`; the matching hook names live in each adapter's
     // `ClassificationRules::turn_start`.
     pub(crate) const fn has_explicit_turn_start(self) -> bool {
-        matches!(self, Self::Pi)
+        matches!(self, Self::Pi | Self::OpenCode)
     }
 
     // Whether this harness can execute arguments the gateway rewrote.
     //
-    // Only pi: its `tool_call` hook documents in-place mutation of `input` as the mechanism, and
-    // the extension applies whatever the hook response carries. Codex and Claude Code have no
-    // equivalent return path, so running the request-intercept chain for them would record
+    // pi's `tool_call` and OpenCode's `execute.before` hooks both document in-place mutation of
+    // `input` as the mechanism, and their Relay plugins apply whatever the hook response
+    // carries. Codex and Claude Code have no equivalent return path, so running the request-intercept chain for them would record
     // arguments on the tool span that never executed -- worse than not running it, because the
     // trace would then disagree with reality.
     pub(crate) const fn applies_tool_argument_transforms(self) -> bool {
-        matches!(self, Self::Pi)
+        matches!(self, Self::Pi | Self::OpenCode)
     }
 }
 
