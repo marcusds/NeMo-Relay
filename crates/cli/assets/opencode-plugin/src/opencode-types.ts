@@ -22,7 +22,7 @@ export type ToolBeforeEvent = {
   readonly agent: string;
   readonly messageID: string;
   readonly id: string;
-  /** Present from 2.4: whether the call runs inside code mode's `execute` tool. */
+  /** Present from 2.3.1: whether the call runs inside code mode's `execute` tool. */
   readonly codemode?: boolean;
   input: unknown;
 };

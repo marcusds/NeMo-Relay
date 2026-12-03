@@ -14,7 +14,7 @@ pub(super) const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     executable: "opencode",
     hook_path: "/hooks/opencode",
     version_product: "OpenCode",
-    minimum_version: (2, 0, 23),
+    minimum_version: (2, 0, 29),
     hook_events: &[
         "session_start",
         "session_end",

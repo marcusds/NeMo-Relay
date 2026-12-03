@@ -21,7 +21,7 @@ gateway.
 
 ## Requirements
 
-- OpenCode 2.0.23 or later. Clean tool blocking requires 2.4.4 or later.
+- OpenCode 2.0.29 or later.
 - A running Relay gateway and the `nemo-relay` executable. The plugin forwards
   hooks through one long-lived `nemo-relay hook-forward opencode` process, which
   authenticates to the gateway.
@@ -75,9 +75,9 @@ endpoint and produce no LLM span.
 
 `execute.before` waits for the gateway. A guardrail rejection throws with the
 guardrail's reason, and a request intercept's rewritten arguments for the same
-call replace its input. OpenCode
-2.4.4 reports the throw as the call's tool error, so the model sees the reason
-and continues. OpenCode 2.0.23 fails the step instead.
+call replace its input. OpenCode reports the throw as the call's tool error, so
+the model sees the reason and continues. Releases before 2.0.29 fail the step
+instead.
 
 ## Limitations
 
