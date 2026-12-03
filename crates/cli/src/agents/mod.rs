@@ -20,8 +20,7 @@ pub(crate) enum CodingAgent {
     ClaudeCode,
     Codex,
     Pi,
-    /// Observed through a plugin its embedder loads; not in [`Self::ALL`] because Relay has no
-    /// launcher, installer or doctor for it.
+    /// Not in [`Self::ALL`]: Relay has no launcher, installer or doctor for OpenCode.
     OpenCode,
 }
 

@@ -279,11 +279,7 @@ impl AgentPayloadExtractor for PiPayloadExtractor {
 /// `turn_index` to the turn scope and promoting pi's would collide with it.
 const PI_ATTRIBUTION_KEYS: &[&str] = &["attempt_index", "turn_seq"];
 
-/// OpenCode hooks are emitted by a NeMo Relay-authored plugin, so the payload uses the canonical
-/// key names. Like pi it must not adopt a Claude installed-mode session header, and the plugin
-/// names the child session of a subagent explicitly as `subagent_id`, so the generic
-/// `agent_id`/`agent.id` fallbacks (which OpenCode uses for its agent *profile*, such as
-/// `build`) must not be read as a subagent.
+/// OpenCode's `agent_id` is its agent profile (`build`, `plan`), not a subagent.
 impl AgentPayloadExtractor for OpenCodePayloadExtractor {
     fn session_header_policy(&self) -> SessionHeaderPolicy {
         SessionHeaderPolicy::RelayOnly

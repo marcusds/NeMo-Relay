@@ -3,13 +3,7 @@
 
 import type { SessionInfo } from './opencode-types.ts';
 
-/**
- * Where an OpenCode session sits in Relay's scope model.
- *
- * OpenCode runs a subagent as a child session (`parentID` set). Relay models it as a subagent
- * scope inside the root session's trace, so every hook from a child is posted with the root
- * session id and the child session id as `subagent_id`. Grandchildren attach to the same root.
- */
+/** A child session (`parentID` set) is a subagent of its root session. */
 export type SessionOwner = { root: string; subagent?: string };
 
 const MAX_DEPTH = 16;

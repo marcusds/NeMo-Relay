@@ -2,8 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-// Test double for `nemo-relay hook-forward opencode --pi-extension-stream`. Rust tests cover the
-// real authentication; this keeps the plugin's transport tests independent of a compiled CLI.
+// Stand-in for `nemo-relay hook-forward opencode --pi-extension-stream`; Rust tests cover the real one.
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);

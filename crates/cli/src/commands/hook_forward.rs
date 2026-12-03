@@ -8,10 +8,7 @@ use clap::{Args, ValueEnum};
 use crate::agents::CodingAgent;
 use crate::error::CliError;
 
-/// Agents whose lifecycle payloads `hook-forward` accepts.
-///
-/// Separate from the shared agent argument because OpenCode is observed only through a plugin
-/// its embedder loads, so `run`, `install`, `doctor` and `configure` do not offer it.
+/// Includes OpenCode, which `run`, `install`, `doctor` and `configure` do not offer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 #[value(rename_all = "kebab-case")]
 pub(crate) enum HookAgentArg {

@@ -1,14 +1,6 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * Decides, per model request, whether OpenCode's provider call can go through the gateway.
- *
- * The gateway serves `/v1/...` routes and sends each to its configured upstream, so a request is
- * redirected only when its base URL is one of `upstreams` and ends in `/v1`. Anything else keeps
- * its own endpoint and produces no LLM span.
- */
-
 const DEFAULT_BASE_URLS = new Map<string, string>([
   ['openai', 'https://api.openai.com/v1'],
   ['anthropic', 'https://api.anthropic.com/v1'],

@@ -1,11 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-/**
- * The slice of the OpenCode 2.x plugin API this plugin uses, declared structurally so the
- * plugin carries no runtime or type dependency on `@opencode/plugin`. Checked against the
- * `@opencode/plugin` promise API of 2.0.23 and 2.4.4, where these members are identical.
- */
+// Structural slice of the OpenCode 2.x plugin API, so the plugin has no `@opencode/plugin` dependency.
 
 export type ModelRef = { readonly id: string; readonly providerID: string };
 

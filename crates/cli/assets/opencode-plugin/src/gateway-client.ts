@@ -3,20 +3,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
-/**
- * Delivers hooks to the gateway's `/hooks/opencode` endpoint.
- *
- * Same wire contract as the pi extension: 2xx allows (the body may carry
- * `{"tool_call": {"tool_call_id", "input"}}` rewritten arguments), 403 with
- * `error.type = "nemo_relay_guardrail_rejected"` blocks with `error.reason`, and anything else
- * is a fault resolved by the configured policy.
- *
- * Hooks go through one long-lived `nemo-relay hook-forward opencode --pi-extension-stream` child
- * per plugin instance, which performs the gateway's bootstrap challenge.
- *
- * Every post is serialized, so the gateway sees `session_start` before the first tool and a
- * tool start before its end.
- */
+// Same `/hooks/<agent>` wire contract as the pi extension, over one long-lived hook-forward child.
 
 export type HookOutcome =
   | { kind: 'allow'; body?: { tool_call?: { tool_call_id?: unknown; input?: unknown } } }

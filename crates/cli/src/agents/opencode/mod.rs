@@ -1,12 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-//! OpenCode coding-agent identity.
-//!
-//! OpenCode 2.x reports lifecycle and tool activity only to in-process plugins, so hook calls
-//! originate inside the Relay OpenCode plugin (`assets/opencode-plugin`) and post to
-//! `/hooks/opencode`. The plugin is loaded by whatever embeds OpenCode, so Relay has no
-//! launcher, installer or doctor for it yet.
+//! OpenCode identity; its hooks come from the Relay plugin in `assets/opencode-plugin`.
 
 use semver::Version;
 
@@ -32,9 +27,7 @@ pub(super) const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
         "compaction_started",
         "compaction_ended",
         "compaction_failed",
-        // Not an OpenCode hook name: posted once per session and provider after the plugin
-        // decides whether to point model traffic at the gateway, so a trace with no LLM spans
-        // carries its own reason.
+        // Plugin-only mark explaining why model traffic was or wasn't redirected.
         "model_redirect",
     ],
     capped_hook_events: (&[], 0),
