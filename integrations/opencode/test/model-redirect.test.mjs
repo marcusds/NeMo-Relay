@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
 import { decideRedirect } from '../src/model-redirect.ts';
-import { PROXY_TOKEN, startPlugin, stubGateway } from './harness.mjs';
+import { startPlugin, stubGateway } from './harness.mjs';
 
 let gateway;
 beforeEach(async () => {
@@ -24,31 +24,26 @@ const request = (overrides = {}) => ({
   ...overrides,
 });
 
-test('with a proxy token the provider endpoint is named and the session is tagged', async () => {
-  const host = await startPlugin(gateway);
+test('a request to a gateway upstream is redirected and tagged with the session', async () => {
+  const host = await startPlugin(gateway, { upstreams: ['https://integrate.api.nvidia.com/v1'] });
   const event = request({ baseURL: 'https://integrate.api.nvidia.com/v1/' });
   await host.hook('session.model.request')(event);
   await host.cleanup();
 
   assert.equal(event.baseURL, `${gateway.url}/v1`);
-  assert.deepEqual(event.headers, {
-    'x-nemo-relay-proxy-token': PROXY_TOKEN,
-    'x-nemo-relay-upstream-base-url': 'https://integrate.api.nvidia.com/v1',
-    'x-nemo-relay-session-id': 'ses_root',
-  });
+  assert.deepEqual(event.headers, { 'x-nemo-relay-session-id': 'ses_root' });
   const report = gateway.posts.find((post) => post.hook_event_name === 'model_redirect');
   assert.equal(report.redirected, true);
   assert.equal(report.request_kind, 'primary');
 });
 
 test('a subagent request carries the subagent header', async () => {
-  const host = await startPlugin(gateway, {}, { ses_child: { parentID: 'ses_root' }, ses_root: {} });
+  const host = await startPlugin(gateway, { upstreams: ['https://api.anthropic.com/v1'] }, { ses_child: { parentID: 'ses_root' }, ses_root: {} });
   const event = request({ sessionID: 'ses_child', model: { id: 'claude', providerID: 'anthropic' } });
   await host.hook('session.model.request')(event);
   await host.cleanup();
 
   assert.equal(event.baseURL, `${gateway.url}/v1`);
-  assert.equal(event.headers['x-nemo-relay-upstream-base-url'], 'https://api.anthropic.com/v1');
   assert.equal(event.headers['x-nemo-relay-session-id'], 'ses_root');
   assert.equal(event.headers['x-nemo-relay-subagent-id'], 'ses_child');
 });
@@ -77,19 +72,18 @@ test('the redirect decision is reported once per session, provider and request k
   assert.deepEqual(reports.map((report) => report.request_kind), ['primary', 'title', 'compaction']);
 });
 
-test('without a proxy token only a configured gateway upstream is redirected', () => {
+test('only a configured gateway upstream is redirected', () => {
   const config = { gatewayUrl: 'http://127.0.0.1:4040', mode: 'auto', upstreams: ['https://api.openai.com/v1/'] };
   assert.deepEqual(decideRedirect(config, 'openai', undefined), {
     kind: 'redirect',
     baseURL: 'http://127.0.0.1:4040/v1',
-    headers: {},
     upstream: 'https://api.openai.com/v1',
   });
   assert.equal(decideRedirect(config, 'nvidia', 'https://integrate.api.nvidia.com/v1').code, 'upstream-mismatch');
 });
 
 test('endpoints the gateway cannot route keep their own base URL', () => {
-  const config = { gatewayUrl: 'http://127.0.0.1:4040', mode: 'auto', upstreams: [], proxyToken: 't' };
+  const config = { gatewayUrl: 'http://127.0.0.1:4040', mode: 'auto', upstreams: ['https://api.openai.com/v1'] };
   assert.equal(decideRedirect(config, 'azure', 'https://x.openai.azure.com/openai').code, 'unsupported-path');
   assert.equal(decideRedirect(config, 'custom', undefined).code, 'unknown-upstream');
   assert.equal(decideRedirect(config, 'openai', 'http://127.0.0.1:4040/v1').code, 'already-redirected');

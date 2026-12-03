@@ -21,23 +21,22 @@ gateway.
 
 ## Requirements
 
-- OpenCode 2.0.23 or later. Clean tool blocking requires 2.4.4 or later; see
-  [Tool Gating](#tool-gating).
-- A running Relay gateway. The plugin has no package dependencies and uses only
-  `fetch` and `node:child_process`, which both Bun and Node.js provide.
+- OpenCode 2.0.23 or later. Clean tool blocking requires 2.4.4 or later.
+- A running Relay gateway and the `nemo-relay` executable. The plugin forwards
+  hooks through one long-lived `nemo-relay hook-forward opencode` process, which
+  authenticates to the gateway.
 
 ## Load the Plugin
 
-Pass the plugin to OpenCode with its configuration. Configuration is passed in
-code, so it works when the embedding application replaces OpenCode's
-environment:
+Configuration is passed in code, so it works when the embedding application
+replaces OpenCode's environment:
 
 ```ts
 import { createRelayPlugin } from './opencode-plugin/index.ts';
 
 const relay = createRelayPlugin({
   gatewayUrl: 'http://127.0.0.1:4040',
-  proxyToken: process.env.NEMO_RELAY_PROXY_CREDENTIAL,
+  upstreams: ['https://api.openai.com/v1'],
 });
 // Add `relay` to the plugins OpenCode is created with.
 ```
@@ -45,77 +44,43 @@ const relay = createRelayPlugin({
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `gatewayUrl` | required | Gateway root URL. |
-| `proxyToken` | unset | The `nemo-relay run` invocation's proxy credential. Enables the HTTP transport and named-upstream model redirection. |
-| `transport` | `http` with `proxyToken`, otherwise `hook-forward` | How hooks reach the gateway. |
-| `relayCommand` | `nemo-relay` | Executable for the `hook-forward` transport. |
-| `timeoutMs` | `5000` | Per-hook timeout. |
-| `onFault` | `open` | Whether a gated tool call runs (`open`) or is blocked (`closed`) when the gateway cannot decide. |
+| `upstreams` | `[]` | Provider base URLs the gateway forwards to. Only these are redirected. |
 | `redirect` | `auto` | Set `off` to leave model traffic on its own endpoint. |
-| `upstreams` | `[]` | Gateway upstream base URLs, used to redirect without a proxy token. |
-
-The default export reads the same settings from `NEMO_RELAY_OPENCODE_GATEWAY_URL`,
-`NEMO_RELAY_PROXY_CREDENTIAL`, `NEMO_RELAY_OPENCODE_COMMAND`,
-`NEMO_RELAY_OPENCODE_TIMEOUT_MS`, `NEMO_RELAY_OPENCODE_FAIL`,
-`NEMO_RELAY_OPENCODE_REDIRECT`, and `NEMO_RELAY_OPENCODE_UPSTREAMS`
-(comma-separated).
-
-### Transports
-
-- **`http`** posts each hook with `fetch` and authenticates with the proxy
-  credential. It spawns no process, so it is the cheaper choice under Bun.
-- **`hook-forward`** keeps one `nemo-relay hook-forward opencode` process per
-  plugin instance and streams hooks through it. Use it for a persistent or
-  daemon gateway, which requires the bootstrap challenge that the CLI performs.
-
-Hooks are delivered in order, one at a time.
+| `onFault` | `open` | Whether a gated tool call runs (`open`) or is blocked (`closed`) when the gateway cannot decide. |
+| `relayCommand` | `nemo-relay` | Relay executable. |
+| `timeoutMs` | `5000` | Per-hook timeout. |
 
 ## What Relay Records
 
-| OpenCode signal | Hook | Relay scope |
-| --- | --- | --- |
-| First activity on a root session | `session_start` | Agent session |
-| `session.deleted`, or plugin teardown | `session_end` | Ends the agent session |
-| `session.execution.started`, then `succeeded`, `failed`, or `interrupted` | `execution_started`, `execution_ended` | Turn |
-| The same execution events on a child session (`parentID` set) | `subagent_start`, `subagent_end` | Subagent, inside the root session |
-| `tool.hook("execute.before")`, `tool.hook("execute.after")` | `tool_execute_before`, `tool_execute_after` | Tool call |
-| `session.compaction.started`, `ended`, `failed` | `compaction_*` | Compaction mark |
-| First model request per session, provider, and request kind | `model_redirect` | Mark that records whether the request was redirected and why |
+| OpenCode signal | Relay scope |
+| --- | --- |
+| Root session's first activity, then `session.deleted` or plugin teardown | Agent session |
+| `session.execution.*` on a root session | Turn |
+| `session.execution.*` on a child session (`parentID` set) | Subagent, inside the root session |
+| `tool.hook("execute.before")`, `tool.hook("execute.after")` | Tool call, nested under its subagent when there is one |
+| `session.compaction.*` | Compaction |
+| First model request per session, provider, and request kind | Mark recording whether it was redirected and why |
 
-Hooks from a child session carry the root session ID and the child session ID
-as `subagent_id`, so a subagent's tools and model calls nest under one subagent
-scope.
-
-The plugin does not forward `session.step.*` or `session.usage.*` token counts.
-Gateway LLM spans already carry usage for redirected requests, so forwarding
-them would double-count.
+Token counts from `session.step.*` and `session.usage.*` are not forwarded;
+gateway LLM spans already carry usage for redirected requests.
 
 ## Model Redirection
 
-For each `model.request`, the plugin replaces the provider base URL with
-`<gatewayUrl>/v1` and adds `x-nemo-relay-session-id` (and
-`x-nemo-relay-subagent-id` for a child session) when the gateway can reach the
-provider:
-
-- With `proxyToken`, the plugin names the original base URL in
-  `x-nemo-relay-upstream-base-url`, and the gateway forwards there.
-- Without it, only a base URL listed in `upstreams` is redirected.
-
-Only base URLs that end in `/v1` are redirected. Title, compaction, and
-`generate` requests use the same session header, so their LLM spans appear in
-the root session's trace; the `model_redirect` mark records each request kind.
+A `model.request` whose base URL is listed in `upstreams` and ends in `/v1` is
+sent to `<gatewayUrl>/v1` with `x-nemo-relay-session-id` (and
+`x-nemo-relay-subagent-id` for a child session). Other requests keep their own
+endpoint and produce no LLM span.
 
 ## Tool Gating
 
-`tool_execute_before` is gated. A guardrail rejection makes the plugin's
-`execute.before` callback throw with the guardrail's reason, and a request
-intercept's rewritten arguments replace the call's `input`.
-
-OpenCode 2.4.4 reports a thrown `execute.before` as the call's tool error, so
-the model sees the reason and continues. OpenCode 2.0.23 treats it as a defect
-that fails the step. Use 2.4.4 or later when blocking matters.
+`execute.before` waits for the gateway. A guardrail rejection throws with the
+guardrail's reason, and a request intercept's rewritten arguments for the same
+call replace its input. OpenCode
+2.4.4 reports the throw as the call's tool error, so the model sees the reason
+and continues. OpenCode 2.0.23 fails the step instead.
 
 ## Limitations
 
-- Code-mode calls nested inside the `execute` tool are recorded as sibling tool
-  calls, not as children of `execute`.
+- Code-mode calls nested inside the `execute` tool are recorded as siblings of
+  `execute`, not children.
 - Relay has no launcher, installer, or doctor for OpenCode.

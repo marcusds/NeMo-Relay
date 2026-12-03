@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 
-import { PROXY_TOKEN, settle, startPlugin, stubGateway } from './harness.mjs';
+import { settle, startPlugin, stubGateway } from './harness.mjs';
 
 let gateway;
 beforeEach(async () => {
@@ -39,7 +39,6 @@ test('a root session posts session, turn and tool boundaries in order', async ()
     'session_end',
   ]);
   assert.ok(gateway.posts.every((post) => post.session_id === 'ses_root' && !('subagent_id' in post)));
-  assert.ok(gateway.headers.every((headers) => headers['x-nemo-relay-proxy-token'] === PROXY_TOKEN));
   const [toolStart, toolEnd, ended] = gateway.posts.slice(2, 5);
   assert.equal(toolStart.tool_call_id, 'call_1');
   assert.equal(toolStart.agent_type, 'build');

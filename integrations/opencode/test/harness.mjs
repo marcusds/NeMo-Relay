@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 
 import { createRelayPlugin } from '../index.ts';
 
-export const PROXY_TOKEN = 'nrp_test';
+const hookForward = fileURLToPath(new URL('./fixtures/hook-forward.mjs', import.meta.url));
 
 /** A gateway that records every hook and answers `tool_execute_before` with `reply`. */
 export async function stubGateway() {
@@ -87,7 +88,7 @@ export function fakeOpenCode(sessions = {}) {
 
 export async function startPlugin(gateway, options = {}, sessions = {}) {
   const host = fakeOpenCode(sessions);
-  const plugin = createRelayPlugin({ gatewayUrl: gateway.url, proxyToken: PROXY_TOKEN, ...options });
+  const plugin = createRelayPlugin({ gatewayUrl: gateway.url, relayCommand: hookForward, ...options });
   const cleanup = await plugin.setup(host.context);
   return { ...host, cleanup };
 }

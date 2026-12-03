@@ -3,13 +3,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import {
-  GatewayClient,
-  faultBlockReason,
-  hookForwardTransport,
-  httpTransport,
-  type HookTransport,
-} from './src/gateway-client.ts';
+import { GatewayClient, faultBlockReason, hookForwardTransport } from './src/gateway-client.ts';
 import { decideRedirect } from './src/model-redirect.ts';
 import type {
   ModelRequestEvent,
@@ -25,21 +19,14 @@ import { SessionTree, type SessionOwner } from './src/session-tree.ts';
 export type RelayPluginOptions = {
   /** Gateway root URL, such as `http://127.0.0.1:4040`. */
   gatewayUrl: string;
-  /**
-   * The `nemo-relay run` invocation's transparent-proxy credential. When set, hooks are posted
-   * over HTTP and unmatched providers are redirected by naming their endpoint.
-   */
-  proxyToken?: string;
-  /** Force a transport. Defaults to `http` with a proxy token and `hook-forward` without. */
-  transport?: 'http' | 'hook-forward';
-  /** Relay executable for the `hook-forward` transport. */
+  /** Relay executable that forwards hooks. Defaults to `nemo-relay`. */
   relayCommand?: string;
   timeoutMs?: number;
   /** What a gated tool call does when the gateway cannot decide. Defaults to `open`. */
   onFault?: 'open' | 'closed';
   /** Whether to point model traffic at the gateway. Defaults to `auto`. */
   redirect?: 'auto' | 'off';
-  /** Provider base URLs the gateway is configured to forward to, for runs without a proxy token. */
+  /** Provider base URLs the gateway is configured to forward to. */
   upstreams?: readonly string[];
 };
 
@@ -57,7 +44,13 @@ export function createRelayPlugin(options: RelayPluginOptions): Plugin {
 async function setup(context: PluginContext, options: RelayPluginOptions) {
   const gatewayUrl = options.gatewayUrl.replace(/\/+$/, '');
   const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
-  const client = new GatewayClient(transportFor(options, gatewayUrl, timeoutMs), timeoutMs);
+  const transport = hookForwardTransport({
+    command: options.relayCommand ?? 'nemo-relay',
+    gatewayUrl,
+    clientId: randomUUID(),
+    timeoutMs,
+  });
+  const client = new GatewayClient(transport, timeoutMs);
   const tree = new SessionTree((sessionID) => context.session.get({ sessionID }));
   const startedRoots = new Set<string>();
   const reportedRedirects = new Set<string>();
@@ -94,18 +87,12 @@ async function setup(context: PluginContext, options: RelayPluginOptions) {
 
   function redirectModelRequest(event: ModelRequestEvent, owner: SessionOwner): void {
     const decision = decideRedirect(
-      {
-        gatewayUrl,
-        mode: options.redirect ?? 'auto',
-        upstreams: options.upstreams ?? [],
-        ...(options.proxyToken ? { proxyToken: options.proxyToken } : {}),
-      },
+      { gatewayUrl, mode: options.redirect ?? 'auto', upstreams: options.upstreams ?? [] },
       event.model.providerID,
       event.baseURL,
     );
     if (decision.kind === 'redirect') {
       event.baseURL = decision.baseURL;
-      Object.assign(event.headers, decision.headers);
       event.headers[SESSION_HEADER] = owner.root;
       if (owner.subagent) event.headers[SUBAGENT_HEADER] = owner.subagent;
     }
@@ -207,21 +194,6 @@ async function setup(context: PluginContext, options: RelayPluginOptions) {
   };
 }
 
-function transportFor(options: RelayPluginOptions, gatewayUrl: string, timeoutMs: number): HookTransport {
-  const transport = options.transport ?? (options.proxyToken ? 'http' : 'hook-forward');
-  if (transport === 'http') {
-    if (!options.proxyToken) throw new Error('the http transport requires a proxy token');
-    return httpTransport(gatewayUrl, options.proxyToken, timeoutMs);
-  }
-  return hookForwardTransport({
-    command: options.relayCommand ?? 'nemo-relay',
-    gatewayUrl,
-    clientId: randomUUID(),
-    timeoutMs,
-    transparentRun: options.proxyToken !== undefined,
-  });
-}
-
 function base(owner: SessionOwner, hookEventName: string): Record<string, unknown> {
   return {
     session_id: owner.root,
@@ -251,25 +223,3 @@ function errorField(error: unknown): Record<string, unknown> {
   const { type, message } = error as { type?: unknown; message?: unknown };
   return { error: { ...(typeof type === 'string' ? { type } : {}), ...(typeof message === 'string' ? { message } : {}) } };
 }
-
-/** Options for an OpenCode that loads this module by path, read from its environment. */
-export function optionsFromEnv(env: Record<string, string | undefined> = process.env): RelayPluginOptions {
-  const timeout = Number(env.NEMO_RELAY_OPENCODE_TIMEOUT_MS);
-  const upstreams = env.NEMO_RELAY_OPENCODE_UPSTREAMS?.split(',').map((value) => value.trim()).filter(Boolean);
-  return {
-    gatewayUrl: env.NEMO_RELAY_OPENCODE_GATEWAY_URL ?? 'http://127.0.0.1:4040',
-    ...(env.NEMO_RELAY_PROXY_CREDENTIAL ? { proxyToken: env.NEMO_RELAY_PROXY_CREDENTIAL } : {}),
-    ...(env.NEMO_RELAY_OPENCODE_COMMAND ? { relayCommand: env.NEMO_RELAY_OPENCODE_COMMAND } : {}),
-    ...(Number.isFinite(timeout) && timeout > 0 ? { timeoutMs: timeout } : {}),
-    onFault: env.NEMO_RELAY_OPENCODE_FAIL === 'closed' ? 'closed' : 'open',
-    redirect: env.NEMO_RELAY_OPENCODE_REDIRECT === 'off' ? 'off' : 'auto',
-    ...(upstreams?.length ? { upstreams } : {}),
-  };
-}
-
-const plugin: Plugin = {
-  id: PLUGIN_ID,
-  setup: (context) => setup(context, optionsFromEnv()),
-};
-
-export default plugin;

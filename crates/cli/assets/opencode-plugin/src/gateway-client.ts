@@ -11,14 +11,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
  * `error.type = "nemo_relay_guardrail_rejected"` blocks with `error.reason`, and anything else
  * is a fault resolved by the configured policy.
  *
- * Two transports:
- *
- * - `http` posts directly with `fetch`, authenticated by the transparent-proxy credential of
- *   the `nemo-relay run` invocation that started the gateway. No process is spawned, which is
- *   what makes per-hook delivery cheap under Bun.
- * - `hook-forward` keeps one `nemo-relay hook-forward opencode --pi-extension-stream` child per
- *   plugin instance. That child performs the bootstrap challenge a persistent or daemon gateway
- *   requires, which a plain HTTP client cannot.
+ * Hooks go through one long-lived `nemo-relay hook-forward opencode --pi-extension-stream` child
+ * per plugin instance, which performs the gateway's bootstrap challenge.
  *
  * Every post is serialized, so the gateway sees `session_start` before the first tool and a
  * tool start before its end.
@@ -36,41 +30,16 @@ export type HookTransport = {
   close(): void;
 };
 
-export const HOOK_PATH = '/hooks/opencode';
-export const PROXY_TOKEN_HEADER = 'x-nemo-relay-proxy-token';
 const GUARDRAIL_REJECTION_TYPE = 'nemo_relay_guardrail_rejected';
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 class TimeoutError extends Error {}
-
-export function httpTransport(gatewayUrl: string, proxyToken: string, timeoutMs: number): HookTransport {
-  return {
-    async send(body) {
-      let response: Response;
-      try {
-        response = await fetch(`${gatewayUrl}${HOOK_PATH}`, {
-          method: 'POST',
-          redirect: 'error',
-          headers: { 'content-type': 'application/json', [PROXY_TOKEN_HEADER]: proxyToken },
-          body,
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        if (error instanceof Error && error.name === 'TimeoutError') throw new TimeoutError(error.message);
-        throw error;
-      }
-      return { status: response.status, body: await response.text() };
-    },
-    close() {},
-  };
-}
 
 export function hookForwardTransport(options: {
   command: string;
   gatewayUrl: string;
   clientId: string;
   timeoutMs: number;
-  transparentRun: boolean;
 }): HookTransport {
   const args = [
     'hook-forward', 'opencode',
@@ -79,7 +48,6 @@ export function hookForwardTransport(options: {
     '--pi-extension-stream',
     '--fail-closed',
   ];
-  if (options.transparentRun) args.push('--transparent-run');
   let stream: ForwardStream | undefined;
   return {
     send(body) {
