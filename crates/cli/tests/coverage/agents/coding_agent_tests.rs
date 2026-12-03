@@ -22,6 +22,8 @@ fn agent_descriptors_are_complete_and_unique() {
     assert_eq!(CodingAgent::ClaudeCode.hook_events().len(), 14);
     assert_eq!(CodingAgent::Codex.hook_events().len(), 11);
     assert_eq!(CodingAgent::Pi.label(), "pi");
+    assert_eq!(CodingAgent::OpenCode.hook_path(), "/hooks/opencode");
+    assert!(!CodingAgent::ALL.contains(&CodingAgent::OpenCode));
     for agent in CodingAgent::ALL {
         let events = agent.hook_events();
         assert!(!events.is_empty());

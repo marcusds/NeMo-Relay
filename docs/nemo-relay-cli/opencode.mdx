@@ -1,0 +1,86 @@
+---
+title: "OpenCode (PoC)"
+description: "Load the NeMo Relay plugin into an embedded OpenCode 2.x runtime to observe sessions, tools, subagents, and model calls."
+position: 7
+---
+{/* SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0 */}
+
+
+Use this guide to observe [OpenCode](https://opencode.ai) 2.x sessions with NeMo
+Relay and to gate OpenCode tool calls on a Relay policy. The integration is a
+proof of concept for applications that embed OpenCode and pass it plugins.
+Relay does not install, launch, or diagnose OpenCode, so `nemo-relay run`,
+`install`, and `doctor` do not accept `opencode`.
+
+OpenCode 2.x reports lifecycle and tool activity only to in-process plugins.
+Relay ships one in `crates/cli/assets/opencode-plugin` (workspace
+`integrations/opencode`). The plugin posts to `POST /hooks/opencode` and points
+model requests at the gateway. All policy and span construction stay in the
+gateway.
+
+## Requirements
+
+- OpenCode 2.0.29 or later.
+- A running Relay gateway and the `nemo-relay` executable. The plugin forwards
+  hooks through one long-lived `nemo-relay hook-forward opencode` process, which
+  authenticates to the gateway.
+
+## Load the Plugin
+
+Configuration is passed in code, so it works when the embedding application
+replaces OpenCode's environment:
+
+```ts
+import { createRelayPlugin } from './opencode-plugin/index.ts';
+
+const relay = createRelayPlugin({
+  gatewayUrl: 'http://127.0.0.1:4040',
+  upstreams: ['https://api.openai.com/v1'],
+});
+// Add `relay` to the plugins OpenCode is created with.
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `gatewayUrl` | required | Gateway root URL. |
+| `upstreams` | `[]` | Provider base URLs the gateway forwards to. Only these are redirected. |
+| `redirect` | `auto` | Set `off` to leave model traffic on its own endpoint. |
+| `onFault` | `open` | Whether a gated tool call runs (`open`) or is blocked (`closed`) when the gateway cannot decide. |
+| `relayCommand` | `nemo-relay` | Relay executable. |
+| `timeoutMs` | `5000` | Per-hook timeout. |
+
+## What Relay Records
+
+| OpenCode signal | Relay scope |
+| --- | --- |
+| Root session's first activity, then `session.deleted` or plugin teardown | Agent session |
+| `session.execution.*` on a root session | Turn |
+| `session.execution.*` on a child session (`parentID` set) | Subagent, inside the root session |
+| `tool.hook("execute.before")`, `tool.hook("execute.after")` | Tool call, nested under its subagent when there is one |
+| `session.compaction.*` | Compaction |
+| First model request per session, provider, and request kind | Mark recording whether it was redirected and why |
+
+Token counts from `session.step.*` and `session.usage.*` are not forwarded;
+gateway LLM spans already carry usage for redirected requests.
+
+## Model Redirection
+
+A `model.request` whose base URL is listed in `upstreams` and ends in `/v1` is
+sent to `<gatewayUrl>/v1` with `x-nemo-relay-session-id` (and
+`x-nemo-relay-subagent-id` for a child session). Other requests keep their own
+endpoint and produce no LLM span.
+
+## Tool Gating
+
+`execute.before` waits for the gateway. A guardrail rejection throws with the
+guardrail's reason, and a request intercept's rewritten arguments for the same
+call replace its input. OpenCode reports the throw as the call's tool error, so
+the model sees the reason and continues. Releases before 2.0.29 fail the step
+instead.
+
+## Limitations
+
+- Code-mode calls nested inside the `execute` tool are recorded as siblings of
+  `execute`, not children.
+- Relay has no launcher, installer, or doctor for OpenCode.

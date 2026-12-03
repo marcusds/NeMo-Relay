@@ -5,6 +5,8 @@
 pub(crate) mod claude_code;
 #[path = "../codex/adapter.rs"]
 pub(crate) mod codex;
+#[path = "../opencode/adapter.rs"]
+pub(crate) mod opencode;
 #[path = "../pi/adapter.rs"]
 pub(crate) mod pi;
 
@@ -207,11 +209,13 @@ pub(crate) trait AgentPayloadExtractor {
 pub(super) struct ClaudeCodePayloadExtractor;
 pub(super) struct CodexPayloadExtractor;
 pub(super) struct PiPayloadExtractor;
+pub(super) struct OpenCodePayloadExtractor;
 
 pub(super) static CLAUDE_CODE_PAYLOAD_EXTRACTOR: ClaudeCodePayloadExtractor =
     ClaudeCodePayloadExtractor;
 pub(super) static CODEX_PAYLOAD_EXTRACTOR: CodexPayloadExtractor = CodexPayloadExtractor;
 pub(super) static PI_PAYLOAD_EXTRACTOR: PiPayloadExtractor = PiPayloadExtractor;
+pub(super) static OPENCODE_PAYLOAD_EXTRACTOR: OpenCodePayloadExtractor = OpenCodePayloadExtractor;
 
 /// pi hooks are emitted by a NeMo Relay-authored extension, so the payload uses
 /// the canonical key names and needs no path deviations. Two overrides:
@@ -274,6 +278,23 @@ impl AgentPayloadExtractor for PiPayloadExtractor {
 /// pi's `turn_index` is deliberately absent: the gateway assigns its own
 /// `turn_index` to the turn scope and promoting pi's would collide with it.
 const PI_ATTRIBUTION_KEYS: &[&str] = &["attempt_index", "turn_seq"];
+
+/// OpenCode's `agent_id` is its agent profile (`build`, `plan`), not a subagent.
+impl AgentPayloadExtractor for OpenCodePayloadExtractor {
+    fn session_header_policy(&self) -> SessionHeaderPolicy {
+        SessionHeaderPolicy::RelayOnly
+    }
+
+    fn subagent_id_paths(&self) -> &'static [&'static [&'static str]] {
+        OPENCODE_SUBAGENT_ID_PATHS
+    }
+
+    fn tool_paths(&self) -> &'static ToolPathSet {
+        PI_TOOL_PATHS
+    }
+}
+
+const OPENCODE_SUBAGENT_ID_PATHS: &[&[&str]] = &[&["subagent_id"]];
 
 /// Claude Code reports its native tool identifier as `tool_use_id`, so it uses
 /// a tool path set that prefers that key. Every other hook field matches the

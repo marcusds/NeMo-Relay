@@ -2408,6 +2408,16 @@ async fn pi_post_only_tool_execution_metadata() {
     assert_harness_tool_execution_metadata(AgentKind::Pi, true).await;
 }
 
+#[tokio::test]
+async fn opencode_paired_tool_execution_metadata() {
+    assert_harness_tool_execution_metadata(AgentKind::OpenCode, false).await;
+}
+
+#[tokio::test]
+async fn opencode_post_only_tool_execution_metadata() {
+    assert_harness_tool_execution_metadata(AgentKind::OpenCode, true).await;
+}
+
 async fn assert_harness_tool_execution_metadata(kind: AgentKind, post_only: bool) {
     let session_id = format!("genai-{}-{post_only}", kind.as_str());
     let captured = Arc::new(StdMutex::new(Vec::<Event>::new()));
@@ -2440,9 +2450,16 @@ async fn assert_harness_tool_execution_metadata(kind: AgentKind, post_only: bool
             "toolCallId",
             "input",
         ),
+        AgentKind::OpenCode => (
+            "tool_execute_before",
+            "tool_execute_after",
+            "session_end",
+            "tool_call_id",
+            "input",
+        ),
         AgentKind::Gateway => unreachable!(),
     };
-    let session_start = if kind == AgentKind::Pi {
+    let session_start = if matches!(kind, AgentKind::Pi | AgentKind::OpenCode) {
         "session_start"
     } else {
         "SessionStart"
@@ -2467,6 +2484,9 @@ async fn assert_harness_tool_execution_metadata(kind: AgentKind, post_only: bool
             }
             AgentKind::Codex => crate::agents::shared::adapters::codex::adapt(payload, &headers),
             AgentKind::Pi => crate::agents::shared::adapters::pi::adapt(payload, &headers),
+            AgentKind::OpenCode => {
+                crate::agents::shared::adapters::opencode::adapt(payload, &headers)
+            }
             AgentKind::Gateway => unreachable!(),
         };
         manager

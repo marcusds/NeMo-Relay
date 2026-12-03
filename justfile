@@ -606,6 +606,8 @@ set_node_package_versions() {
     # it. A checkout without symlink support leaves a text stub there, and writing through that
     # would overwrite the link target's path with a manifest instead of bumping anything.
     set_npm_package_version crates/cli/assets/pi-extension/package.json package-lock.json "$version" integrations/pi
+    # Same reasoning, and the same real-path write, for the private OpenCode plugin.
+    set_npm_package_version crates/cli/assets/opencode-plugin/package.json package-lock.json "$version" integrations/opencode
 }
 
 set_example_package_versions() {
@@ -1987,8 +1989,21 @@ test-pi:
     node_modules/.bin/tsc -p crates/cli/src/daemon/managed/pi_extension/tsconfig.json --noEmit
     node --test crates/cli/tests/managed_pi_extension_tests.mjs
 
+# --set [ci=true|false]
+test-opencode:
+    #!/usr/bin/env bash
+    {{ bash_helpers }}
+    cd "$NEMO_RELAY_REPO_ROOT"
+    if is_true "{{ ci }}"; then
+        npm ci --ignore-scripts
+    else
+        npm install --ignore-scripts
+    fi
+    npm run typecheck --workspace=nemo-relay-opencode
+    npm test --workspace=nemo-relay-opencode
+
 # --set [output_dir=<path>] [ci=true|false]
-test-all: test-rust test-python test-python-langchain test-python-google-adk test-go test-node test-openclaw test-pi
+test-all: test-rust test-python test-python-langchain test-python-google-adk test-go test-node test-openclaw test-pi test-opencode
 
 # Print a SemVer version in the PEP 440 form used for Python packages.
 semver-to-pep440 version:

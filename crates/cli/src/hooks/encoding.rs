@@ -386,6 +386,12 @@ pub(crate) fn event_matches_tools(event: &str) -> bool {
 pub(crate) fn event_requires_fail_closed(event: &str) -> bool {
     matches!(
         event,
-        "PreToolUse" | "pre_tool_call" | "tool_call" | "toolCall" | "user_bash" | "userBash"
+        "PreToolUse"
+            | "pre_tool_call"
+            | "tool_call"
+            | "toolCall"
+            | "user_bash"
+            | "userBash"
+            | "tool_execute_before"
     )
 }

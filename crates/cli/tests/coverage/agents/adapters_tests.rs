@@ -5,7 +5,7 @@ use axum::http::HeaderMap;
 use serde_json::json;
 
 use super::*;
-use crate::agents::shared::adapters::{claude_code, codex, pi};
+use crate::agents::shared::adapters::{claude_code, codex, opencode, pi};
 
 #[test]
 fn maps_claude_canonical_tool_payload() {
@@ -1530,4 +1530,92 @@ fn codex_session_end_ends_the_agent() {
         "{:?}",
         outcome.events
     );
+}
+
+// --------------------------------------------------------------------------
+// OpenCode plugin hooks
+// --------------------------------------------------------------------------
+
+#[test]
+fn opencode_hooks_map_to_session_turn_and_compaction_boundaries() {
+    let cases = [
+        ("session_start", "agent_started"),
+        ("session_end", "agent_ended"),
+        ("execution_started", "turn_started"),
+        ("execution_ended", "mark,turn_ended"),
+        ("compaction_ended", "compaction"),
+        ("model_redirect", "mark"),
+    ];
+    for (hook, expected) in cases {
+        let outcome = opencode::adapt(
+            json!({ "session_id": "ses_root", "hook_event_name": hook }),
+            &HeaderMap::new(),
+        );
+        let actual: Vec<&str> = outcome
+            .events
+            .iter()
+            .map(|event| match event {
+                NormalizedEvent::AgentStarted(_) => "agent_started",
+                NormalizedEvent::AgentEnded(_) => "agent_ended",
+                NormalizedEvent::TurnStarted(_) => "turn_started",
+                NormalizedEvent::TurnEnded(_) => "turn_ended",
+                NormalizedEvent::Compaction(_) => "compaction",
+                NormalizedEvent::HookMark(_) => "mark",
+                event => panic!("{hook}: unexpected event {event:?}"),
+            })
+            .collect();
+        assert_eq!(actual.join(","), expected, "{hook}");
+        assert_eq!(outcome.events[0].session_id(), "ses_root");
+        assert_eq!(outcome.response, json!({}));
+    }
+}
+
+#[test]
+fn opencode_child_session_hooks_nest_under_one_subagent_scope() {
+    let adapt = |payload: Value| opencode::adapt(payload, &HeaderMap::new()).events;
+    let started = adapt(json!({
+        "session_id": "ses_root",
+        "hook_event_name": "subagent_start",
+        "subagent_id": "ses_child"
+    }));
+    assert!(
+        matches!(started.as_slice(), [NormalizedEvent::SubagentStarted(event)] if event.session_id == "ses_root" && event.subagent_id == "ses_child"),
+        "{started:?}"
+    );
+    let tool = adapt(json!({
+        "session_id": "ses_root",
+        "hook_event_name": "tool_execute_before",
+        "subagent_id": "ses_child",
+        "tool_call_id": "call_1",
+        "tool_name": "read",
+        "input": { "filePath": "README.md" }
+    }));
+    match tool.as_slice() {
+        [NormalizedEvent::ToolStarted(event)] => {
+            assert_eq!(event.tool_call_id, "call_1");
+            assert_eq!(event.subagent_id.as_deref(), Some("ses_child"));
+            assert_eq!(event.arguments, json!({ "filePath": "README.md" }));
+        }
+        events => panic!("unexpected events {events:?}"),
+    }
+}
+
+// OpenCode names its agent profile (`build`, `plan`) on every hook; it is not a subagent.
+#[test]
+fn opencode_agent_profile_is_not_mistaken_for_a_subagent() {
+    let outcome = opencode::adapt(
+        json!({
+            "session_id": "ses_root",
+            "hook_event_name": "tool_execute_before",
+            "tool_call_id": "call_2",
+            "tool_name": "bash",
+            "agent_id": "build",
+            "input": { "command": "ls" }
+        }),
+        &HeaderMap::new(),
+    );
+    match outcome.events.as_slice() {
+        [NormalizedEvent::ToolStarted(event)] => assert_eq!(event.subagent_id, None),
+        events => panic!("unexpected events {events:?}"),
+    }
 }

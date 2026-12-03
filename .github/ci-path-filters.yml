@@ -411,6 +411,13 @@ pi:
   - 'crates/cli/tests/managed_pi_extension_tests.mjs'
   - 'integrations/pi/**'
 
+# Same reasoning as `pi`: the OpenCode plugin's suite runs against a stub gateway.
+opencode:
+  - 'crates/cli/assets/opencode-plugin/**'
+  - 'crates/cli/src/agents/opencode/**'
+  - 'crates/cli/src/agents/shared/adapters.rs'
+  - 'integrations/opencode/**'
+
 python:
   - 'crates/python/Cargo.toml'
   - 'crates/python/src/**'

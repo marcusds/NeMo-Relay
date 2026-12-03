@@ -149,6 +149,9 @@ navigation:
           - page: "pi (PoC)"
             path: ./nemo-relay-cli/pi.mdx
             slug: pi
+          - page: "OpenCode (PoC)"
+            path: ./nemo-relay-cli/opencode.mdx
+            slug: opencode
       - page: "Configuration"
         path: ./nemo-relay-cli/configuration.mdx
         slug: configuration

@@ -43,7 +43,7 @@ use super::super::common::transport::{
     BoxError, PooledClient, RelayBody, TransportError, box_body, prepare_forward_response,
     prepare_provider_request, request_provider,
 };
-use crate::agents::shared::adapters::{claude_code, codex, pi};
+use crate::agents::shared::adapters::{claude_code, codex, opencode, pi};
 use crate::configuration::GatewayConfig;
 use crate::error::CliError;
 use crate::operational::{self, OperationalContext};
@@ -262,8 +262,12 @@ impl ManagedRuntime {
                 operational::hook_completed(&operational, "managed_worker_hook", "completed");
                 Ok(outcome.response)
             }
-            HookRoute::Pi => {
-                let outcome = pi::adapt(payload, &parts.headers);
+            HookRoute::Pi | HookRoute::OpenCode => {
+                let outcome = if route == HookRoute::Pi {
+                    pi::adapt(payload, &parts.headers)
+                } else {
+                    opencode::adapt(payload, &parts.headers)
+                };
                 let operational = outcome
                     .events
                     .first()
